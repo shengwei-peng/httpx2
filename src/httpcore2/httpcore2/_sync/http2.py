@@ -235,6 +235,10 @@ class HTTP2Connection(ConnectionInterface):
             )
         ]
 
+        for _, v in headers:
+            if b"\r" in v or b"\n" in v or b"\x00" in v:
+                raise LocalProtocolError(f"Illegal header value {v!r}")
+
         self._h2_state.send_headers(stream_id, headers, end_stream=end_stream)
         self._h2_state.increment_flow_control_window(2**24, stream_id=stream_id)
         self._write_outgoing_data(request)
