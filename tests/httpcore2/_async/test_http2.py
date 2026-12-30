@@ -446,6 +446,31 @@ async def test_http2_request_without_host_header() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "headers",
+    [
+        [(b"Host", b"example.com"), (b"x-name", b"foo\r\nbar")],
+        [(b"Host", b"example.com"), (b"x-name", b"foo\nbar")],
+        [(b"Host", b"example.com"), (b"x-name", b"foo\rbar")],
+        [(b"Host", b"example.com"), (b"x-name", b"foo\x00bar")],
+        [(b"Host", b"example.com\r\nbar")],
+    ],
+)
+async def test_http2_illegal_header_value(headers: list[tuple[bytes, bytes]]) -> None:
+    """
+    RFC 9113 section 8.2.1 forbids NUL, LF, and CR in header field values.
+    """
+    origin = httpcore2.Origin(b"https", b"example.com", 443)
+    stream = httpcore2.AsyncMockStream([])
+    async with httpcore2.AsyncHTTP2Connection(origin=origin, stream=stream) as conn:
+        request = httpcore2.Request("GET", "https://example.com/", headers=headers)
+        with pytest.raises(httpcore2.LocalProtocolError, match="Illegal header value"):
+            await conn.handle_async_request(request)
+        assert conn._h2_state.streams == {}
+        assert conn.is_idle()
+
+
+@pytest.mark.anyio
 async def test_http2_remote_max_streams_update() -> None:
     """
     If the remote server updates the maximum concurrent streams value, we should
